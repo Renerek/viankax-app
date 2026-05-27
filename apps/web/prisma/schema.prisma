@@ -1,0 +1,242 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  OWNER
+  ADMIN
+  RECRUITER
+}
+
+enum ApplicantStatus {
+  APPLIED
+  SCREENING
+  REFERENCE_CHECK
+  INTERVIEW
+  ONBOARDING
+  HIRED
+  REJECTED
+}
+
+enum MessageEvent {
+  APPLICATION_SUBMITTED
+  REFERENCE_REQUEST_CREATED
+  REFERENCE_COMPLETED
+  REFERENCE_REMINDER_DUE
+  APPLICANT_STATUS_CHANGED
+  LICENSE_EXPIRATION_REMINDER_DUE
+}
+
+enum MessageStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  logoUrl   String?
+  industry  String   @default("security")
+  brandColor String  @default("#0f766e")
+  autoSendApplicationConfirmation Boolean @default(true)
+  notifyRecruiterOnSubmission     Boolean @default(true)
+  autoSendReferenceRequests       Boolean @default(false)
+  sendReferenceReminder24h        Boolean @default(true)
+  sendFinalReferenceReminder72h   Boolean @default(true)
+  notifyRecruiterWhenReferencesComplete Boolean @default(true)
+  referenceReminderHours          Int     @default(24)
+  finalReferenceReminderHours     Int     @default(72)
+  licenseExpirationWarningDays    Int     @default(30)
+  recruiterDigestEmail            String?
+  emailProvider                   String  @default("mock")
+  smsProvider                     String  @default("mock")
+  enableSmsReferenceRequests      Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users      User[]
+  jobs       Job[]
+  applicants Applicant[]
+  references ReferenceCheck[]
+  messages   OutboundMessage[]
+  activities ActivityLog[]
+  interviews Interview[]
+}
+
+model User {
+  id             String       @id @default(cuid())
+  organizationId String
+  email          String       @unique
+  name           String
+  role           UserRole     @default(RECRUITER)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  notes        Note[]
+}
+
+model Job {
+  id               String   @id @default(cuid())
+  organizationId   String
+  title            String
+  slug             String
+  description      String
+  location         String
+  employmentType   String
+  requiredLicense  String?
+  isActive         Boolean  @default(true)
+  workflowSettings Json?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  applicants   Applicant[]
+
+  @@unique([organizationId, slug])
+  @@index([organizationId, isActive])
+}
+
+model Applicant {
+  id                         String          @id @default(cuid())
+  organizationId             String
+  jobId                      String
+  status                     ApplicantStatus @default(APPLIED)
+  firstName                  String
+  lastName                   String
+  email                      String
+  phone                      String
+  address                    String?
+  availability               String?
+  experience                 String?
+  resumeFileName             String?
+  guardCardNumber            String?
+  guardCardIssuingState      String?
+  licenseExpirationDate      DateTime?
+  priorSecurityExperience    Boolean         @default(false)
+  armedPreference            String?
+  shiftAvailability          String?
+  nightsWeekends             Boolean         @default(false)
+  reliableTransportation     Boolean         @default(false)
+  documentsVerified          Boolean         @default(false)
+  onboardingComplete         Boolean         @default(false)
+  lastContactedAt            DateTime?
+  createdAt                  DateTime        @default(now())
+  updatedAt                  DateTime        @updatedAt
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  job          Job              @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  references  ReferenceCheck[]
+  notes       Note[]
+  activities  ActivityLog[]
+  interviews  Interview[]
+  onboarding  OnboardingChecklist?
+}
+
+model ReferenceCheck {
+  id                    String    @id @default(cuid())
+  organizationId         String
+  applicantId            String
+  name                  String
+  email                 String
+  phone                 String?
+  token                 String    @unique
+  status                String    @default("PENDING")
+  relationship          String?
+  knownDuration         String?
+  reliabilityRating     Int?
+  professionalismRating Int?
+  comments              String?
+  wouldRehire           Boolean?
+  completedAt           DateTime?
+  requestedAt           DateTime?
+  lastReminderAt        DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  applicant    Applicant    @relation(fields: [applicantId], references: [id], onDelete: Cascade)
+}
+
+model Note {
+  id          String   @id @default(cuid())
+  applicantId String
+  authorId    String
+  body        String
+  createdAt   DateTime @default(now())
+
+  applicant Applicant @relation(fields: [applicantId], references: [id], onDelete: Cascade)
+  author    User      @relation(fields: [authorId], references: [id], onDelete: Cascade)
+}
+
+model OutboundMessage {
+  id             String        @id @default(cuid())
+  organizationId String
+  applicantId    String?
+  referenceId    String?
+  event          MessageEvent
+  channel        String
+  recipient      String
+  subject        String?
+  body           String
+  status         MessageStatus @default(PENDING)
+  provider       String        @default("mock")
+  providerResponse String?
+  createdAt      DateTime      @default(now())
+  sentAt         DateTime?
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+}
+
+model Interview {
+  id             String   @id @default(cuid())
+  organizationId String
+  applicantId    String
+  token          String   @unique
+  proposedAt     DateTime
+  type           String
+  notes          String?
+  location       String?
+  status         String   @default("PROPOSED")
+  confirmedAt    DateTime?
+  rescheduleRequestedAt DateTime?
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  applicant    Applicant    @relation(fields: [applicantId], references: [id], onDelete: Cascade)
+}
+
+model OnboardingChecklist {
+  applicantId String @id
+  resumeReceived Boolean @default(false)
+  guardCardVerified Boolean @default(false)
+  idReceived Boolean @default(false)
+  referencesComplete Boolean @default(false)
+  interviewComplete Boolean @default(false)
+  backgroundCheckComplete Boolean @default(false)
+  uniformSizeCollected Boolean @default(false)
+  availabilityConfirmed Boolean @default(false)
+  emergencyContactCollected Boolean @default(false)
+
+  applicant Applicant @relation(fields: [applicantId], references: [id], onDelete: Cascade)
+}
+
+model ActivityLog {
+  id             String   @id @default(cuid())
+  organizationId String
+  applicantId    String?
+  actorId        String?
+  event          String
+  metadata       Json?
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  applicant    Applicant?   @relation(fields: [applicantId], references: [id], onDelete: Cascade)
+}
